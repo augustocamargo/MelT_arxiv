@@ -1,0 +1,131 @@
+======================================================================
+LATENCY REPORT  —  MFCCT vs MFCC  (real LibriSpeech audio)
+Paper     : NDFT as Matrix Multiplication: Efficient Single-Stage Audio Frontends for Modern Accelerators
+Script    : exp-arxiv-01 / benchmark_v2_mfcct.py
+Provenance: sha256:4780d12eaa48
+Generated : 2026-05-29T02:07:16.697902
+Machine   : power_NVIDIA_H100_80GB_HBM3
+Host      : power
+Accel     : NVIDIA H100 80GB HBM3
+Backend   : cuda
+OS        : Linux-6.2.0-37-generic-x86_64-with-glibc2.35
+Python    : 3.11.10
+======================================================================
+
+── Libraries  ───────────────────────────────────────────────────────
+  torch          2.1.1
+  numpy          1.26.2
+  soundfile      0.13.1
+  mlx            n/a
+
+── DSP Parameters  ──────────────────────────────────────────────────
+  SR=16000  FRAME_LEN=400  HOP_LEN=160
+  N_MELS=80  N_MFCC=13  F_MIN=80.0  F_MAX=7600.0
+  DCT: orthonormal DCT-II  (scipy / librosa / Kaldi convention)
+  Durations: [1, 3, 5, 10, 20, 40, 80, 160] s
+
+── Benchmark Parameters  ─────────────────────────────────────────────
+  N_WARMUP=50  N_TIMED=200  N_TRIALS=20
+  Backends run: NumPy, PyTorch CPU, PyTorch CUDA
+  Metric: median of 20 trial-medians (each trial = median of 200 timed calls after 50 warmups)
+
+── Results (median_ms)  ──────────────────────────────────────────────
+
+    Dur  Frames     MFCCT·NumPy  MFCCT·PyTorch   MFCCT·PyTorch       MFCC·NumPy   MFCC·PyTorch    MFCC·PyTorch 
+  -------------------------------------------------------------------------------------------------------------
+     1s      98          0.1613          0.1416          0.0715          0.3042          0.2162          0.0807
+     3s     298          0.4182          0.3449          0.0722          0.8634          0.5372          0.0817
+     5s     498          0.6856          0.5702          0.0727          1.4324          0.8832          0.0819
+    10s     998          1.3410          1.1493          0.0675          2.8913          1.7168          0.0819
+    20s    1998          2.6899          2.3295          0.0671          5.6744          3.2421          0.0817
+    40s    3998          5.2745          4.5922          0.0666         10.9088          6.4411          0.0812
+    80s    7998         10.5415          9.0897          0.0667         33.4587         14.6060          0.0929
+   160s   15998         21.0249         18.3611          0.0834         79.8649         57.3128          0.1543
+
+── NumPy BLAS/LAPACK config  ─────────────────────────────────────────
+  Build Dependencies:
+    blas:
+      detection method: pkgconfig
+      found: true
+      include directory: /usr/local/include
+      lib directory: /usr/local/lib
+      name: openblas64
+      openblas configuration: USE_64BITINT=1 DYNAMIC_ARCH=1 DYNAMIC_OLDER= NO_CBLAS=
+        NO_LAPACK= NO_LAPACKE= NO_AFFINITY=1 USE_OPENMP= HASWELL MAX_THREADS=2
+      pc file directory: /usr/local/lib/pkgconfig
+      version: 0.3.23.dev
+    lapack:
+      detection method: internal
+      found: true
+      include directory: unknown
+      lib directory: unknown
+      name: dep139755841617168
+      openblas configuration: unknown
+      pc file directory: unknown
+      version: 1.26.2
+  Compilers:
+    c:
+      commands: cc
+      linker: ld.bfd
+      name: gcc
+      version: 10.2.1
+    c++:
+      commands: c++
+      linker: ld.bfd
+      name: gcc
+      version: 10.2.1
+    cython:
+      commands: cython
+      linker: cython
+      name: cython
+      version: 3.0.5
+  Machine Information:
+    build:
+      cpu: x86_64
+      endian: little
+      family: x86_64
+      system: linux
+    host:
+      cpu: x86_64
+      endian: little
+      family: x86_64
+      system: linux
+  Python Information:
+    path: /opt/python/cp311-cp311/bin/python
+    version: '3.11'
+  SIMD Extensions:
+    baseline:
+    - SSE
+    - SSE2
+    - SSE3
+    found:
+    - SSSE3
+    - SSE41
+    - POPCNT
+    - SSE42
+    - AVX
+    - F16C
+    - FMA3
+    - AVX2
+    - AVX512F
+    - AVX512CD
+    - AVX512_SKX
+    - AVX512_CLX
+    - AVX512_CNL
+    - AVX512_ICL
+    not found:
+    - AVX512_KNL
+    - AVX512_KNM
+
+── Best-backend speedup (MFCC best / MFCCT best)  ───────────────────
+
+    Dur                MFCCT best                 MFCC best   Speedup
+  ----------------------------------------------------------------------
+     1s     PyTorch CUDA 0.0715ms     PyTorch CUDA 0.0807ms     1.13x
+     3s     PyTorch CUDA 0.0722ms     PyTorch CUDA 0.0817ms     1.13x
+     5s     PyTorch CUDA 0.0727ms     PyTorch CUDA 0.0819ms     1.13x
+    10s     PyTorch CUDA 0.0675ms     PyTorch CUDA 0.0819ms     1.21x
+    20s     PyTorch CUDA 0.0671ms     PyTorch CUDA 0.0817ms     1.22x
+    40s     PyTorch CUDA 0.0666ms     PyTorch CUDA 0.0812ms     1.22x
+    80s     PyTorch CUDA 0.0667ms     PyTorch CUDA 0.0929ms     1.39x
+   160s     PyTorch CUDA 0.0834ms     PyTorch CUDA 0.1543ms     1.85x

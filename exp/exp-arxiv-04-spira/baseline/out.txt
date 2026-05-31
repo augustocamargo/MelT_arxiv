@@ -1,0 +1,17 @@
+============================================================
+2026-05-29 16:07:15    TEST SET RESULTS (final model)
+2026-05-29 16:07:15  ============================================================
+2026-05-29 16:07:15    accuracy    : 0.9719
+2026-05-29 16:07:15    precision   : 0.9663
+2026-05-29 16:07:15    recall      : 0.9813
+2026-05-29 16:07:15    f1          : 0.9737
+2026-05-29 16:07:15    auc         : 0.9976
+2026-05-29 16:07:15    Confusion matrix:
+[[274  11]
+ [  6 315]]
+2026-05-29 16:07:15  
+  Test results      → /work/ms/notebooks/exp/qcvs-public/vb/spira/outputs/spira_test_results.csv
+2026-05-29 16:07:15    Comparison table  → /work/ms/notebooks/exp/qcvs-public/vb/spira/outputs/spira_comparison_table.csv
+2026-05-29 16:07:15    Final checkpoint  → /work/ms/notebooks/exp/qcvs-public/vb/spira/outputs/spira_final_model.pth
+2026-05-29 16:07:15  
+Done — 2026-05-29 16:07:15

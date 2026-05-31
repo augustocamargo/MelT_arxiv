@@ -1,0 +1,134 @@
+======================================================================
+LATENCY REPORT  —  MelTF vs STFT+Mel  (real LibriSpeech audio)
+Paper     : NDFT as Matrix Multiplication: Efficient Single-Stage Audio Frontends for Modern Accelerators
+Script    : exp-arxiv-01 / benchmark_v2.py
+Provenance: sha256:c222b7e2b739
+Generated : 2026-05-28T14:45:11.660290
+Machine   : neo.local_Apple_A18_Pro
+Host      : neo.local
+Accel     : Apple_A18_Pro
+Backend   : mps
+OS        : macOS-26.4-arm64-arm-64bit
+Python    : 3.11.15
+======================================================================
+
+── Libraries  ───────────────────────────────────────────────────────
+  torch          2.12.0
+  numpy          2.4.6
+  soundfile      0.13.1
+  mlx            n/a
+
+── DSP Parameters  ──────────────────────────────────────────────────
+  SR=16000  FRAME_LEN=400  HOP_LEN=160
+  N_MELS=80  F_MIN=80.0  F_MAX=7600.0
+  Durations: [1, 3, 5, 10, 20, 40, 80, 160] s
+
+── Benchmark Parameters  ─────────────────────────────────────────────
+  N_WARMUP=50  N_TIMED=200  N_TRIALS=20
+  Backends run: NumPy, PyTorch CPU, PyTorch MPS
+  Metric: median of 20 trial-medians (each trial = median of 200 timed calls after 50 warmups)
+
+── Results (median_ms)  ──────────────────────────────────────────────
+
+    Dur  Frames     MelTF·NumPy   MelTF·PyTorch   MelTF·PyTorch    STFT+M·NumPy  STFT+M·PyTorch  STFT+M·PyTorch
+  -------------------------------------------------------------------------------------------------------------
+     1s      98          0.0331          0.0339          0.2663          0.0951          0.0654          0.1836
+     3s     298          0.0798          0.0810          0.2787          0.3361          0.2097          0.2685
+     5s     498          0.1416          0.1383          0.2862          0.6441          0.3856          0.3344
+    10s     998          0.3143          0.2993          0.3455          1.3853          0.9113          0.4839
+    20s    1998          0.6331          0.5969          0.4808          3.0062          1.9496          0.8174
+    40s    3998          1.2996          1.1750          0.8053          6.4593          4.0827          1.8536
+    80s    7998          3.2039          3.1988          1.3591         14.4520          8.9434          4.3375
+   160s   15998          6.4802          6.3235          2.6644         28.0789         17.9791          9.9811
+
+── NumPy BLAS/LAPACK config  ─────────────────────────────────────────
+  {
+    "Compilers": {
+      "c": {
+        "name": "clang",
+        "linker": "ld64",
+        "version": "15.0.0",
+        "commands": "cc"
+      },
+      "cython": {
+        "name": "cython",
+        "linker": "cython",
+        "version": "3.2.4",
+        "commands": "cython"
+      },
+      "c++": {
+        "name": "clang",
+        "linker": "ld64",
+        "version": "15.0.0",
+        "commands": "c++"
+      }
+    },
+    "Machine Information": {
+      "host": {
+        "cpu": "aarch64",
+        "family": "aarch64",
+        "endian": "little",
+        "system": "darwin"
+      },
+      "build": {
+        "cpu": "aarch64",
+        "family": "aarch64",
+        "endian": "little",
+        "system": "darwin"
+      }
+    },
+    "Build Dependencies": {
+      "blas": {
+        "name": "accelerate",
+        "found": true,
+        "version": "unknown",
+        "detection method": "system",
+        "include directory": "unknown",
+        "lib directory": "unknown",
+        "openblas configuration": "unknown",
+        "pc file directory": "unknown"
+      },
+      "lapack": {
+        "name": "accelerate",
+        "found": true,
+        "version": "unknown",
+        "detection method": "system",
+        "include directory": "unknown",
+        "lib directory": "unknown",
+        "openblas configuration": "unknown",
+        "pc file directory": "unknown"
+      }
+    },
+    "Python Information": {
+      "path": "/private/var/folders/k4/_09nqs851t35bpkk8lr_p43c0000gn/T/build-env-rubp05cr/bin/python",
+      "version": "3.11"
+    },
+    "SIMD Extensions": {
+      "baseline": [
+        "NEON",
+        "NEON_FP16",
+        "NEON_VFPV4",
+        "ASIMD"
+      ],
+      "found": [
+        "ASIMDHP",
+        "ASIMDDP"
+      ],
+      "not found": [
+        "ASIMDFHM"
+      ]
+    }
+  }
+
+── Best-backend speedup (STFT+Mel best / MelTF best)  ────────────────
+
+    Dur                MelTF best             STFT+Mel best   Speedup
+  ----------------------------------------------------------------------
+     1s            NumPy 0.0331ms      PyTorch CPU 0.0654ms     1.97x
+     3s            NumPy 0.0798ms      PyTorch CPU 0.2097ms     2.63x
+     5s      PyTorch CPU 0.1383ms      PyTorch MPS 0.3344ms     2.42x
+    10s      PyTorch CPU 0.2993ms      PyTorch MPS 0.4839ms     1.62x
+    20s      PyTorch MPS 0.4808ms      PyTorch MPS 0.8174ms     1.70x
+    40s      PyTorch MPS 0.8053ms      PyTorch MPS 1.8536ms     2.30x
+    80s      PyTorch MPS 1.3591ms      PyTorch MPS 4.3375ms     3.19x
+   160s      PyTorch MPS 2.6644ms      PyTorch MPS 9.9811ms     3.75x

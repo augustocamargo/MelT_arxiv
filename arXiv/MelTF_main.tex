@@ -1,0 +1,550 @@
+\documentclass[11pt]{article}
+
+% ── Packages ─────────────────────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{acronym}
+\usepackage{hyperref}
+\usepackage{orcidlink}
+\usepackage{authblk}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[detect-all,per-mode=symbol]{siunitx}
+\sisetup{detect-all, group-minimum-digits=4, group-digits=integer}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+
+% ── Document Metadata ────────────────────────────────────────────────────────
+\title{\textbf{MelT: GEMM-Native NDFT for Efficient Single-Stage Audio Frontends on Modern Accelerators}}
+
+\author[1]{Augusto Camargo}
+\author[1]{Marcelo Finger}
+
+\affil[1]{\small Instituto de Ciências Matemáticas e de Computação, University of São Paulo, Brazil}
+\affil[ ]{\small \texttt{augustoc@usp.br}, \texttt{mfinger@ime.usp.br}}
+
+\date{\small\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Modern audio processing networks are commonly deployed on accelerators whose peak throughput is obtained through dense linear algebra, whereas conventional acoustic frontends---a Short-Time Fourier Transform (STFT) followed by sparse Mel aggregation---remain structurally heterogeneous. This mismatch can introduce memory-bandwidth, dispatch, and intermediate-allocation overheads on contemporary accelerator backends. This work introduces MelT, a single-stage frontend framework in which Mel-spaced Non-Uniform Discrete Fourier Transform (NDFT) bases are precomputed and applied to time-domain acoustic frames through dense General Matrix Multiplication (GEMM) operations. The contribution is not the NDFT operator itself; rather, it is the formulation of Mel-spaced NDFT projection as a GEMM-native audio frontend and its evaluation as a hardware-efficient alternative to conventional STFT+Mel pipelines. Evaluated across platforms ranging from Apple A18 Pro edge hardware to NVIDIA H100 datacenter acceleration, MelT attains up to a $3.75\times$ speedup in inference latency and a $3.52\times$ reduction in energy consumption while maintaining downstream classification accuracy.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Large-scale audio systems---including speech recognizers~\cite{radford2022whisper}, audio classifiers~\cite{hershey2017cnn,kong2020panns}, and self-supervised models~\cite{baevski2020wav2vec}---are increasingly deployed on hardware optimized for dense matrix multiplication. Nevertheless, the dominant frontend architecture used by these systems remains a multi-stage pipeline consisting of a Short-Time Fourier Transform (STFT) followed by sparse Mel filterbank aggregation. This classical pipeline was designed around the algorithmic efficiency of the Cooley--Tukey FFT~\cite{cooley1965algorithm}, rather than the dense matrix engines, Tensor Cores~\cite{markidis2018nvidia}, or specialized matrix coprocessors~\cite{jouppi2017datacenter} that dominate modern inference throughput. As a result, each frontend evaluation can incur additional memory traffic, kernel dispatch overhead, intermediate tensor allocation, and underutilization of matrix-oriented silicon.
+
+To address this hardware mismatch, this work introduces \textbf{MelT}, a single-stage frontend framework that reformulates acoustic feature extraction by replacing the decoupled STFT and sparse filterbank stages with a GEMM-native dense projection at Mel-spaced frequencies. By leveraging the established mathematical foundation of the Non-Uniform Discrete Fourier Transform (NDFT)~\cite{potts2001fast}, MelT evaluates arbitrary Mel-spaced frequency coordinates directly in the target representation. Unlike prior uses of NDFT as a general spectral operator, the focus here is its role as a direct Mel-space frontend whose computation can be expressed as dense matrix multiplication and evaluated across heterogeneous accelerator platforms. Its cepstral extension, \textbf{MFCCT}, is evaluated as a hardware-native analogue of conventional Mel-Frequency Cepstral Coefficients (MFCC). Benchmarked across four hardware accelerator generations (NVIDIA H100, NVIDIA V100, Apple M4 Pro, and Apple A18 Pro), MelT achieves a \textbf{1.92$\times$--3.75$\times$ latency speedup} and up to a \textbf{3.52$\times$ reduction in energy consumption} relative to the conventional STFT$+$Mel pipeline. In addition, MFCCT achieves competitive downstream performance on a clinical respiratory classification task, obtaining a measured $F_1$ score of 0.9860, compared with 0.9737 for the baseline MFCC formulation.
+
+\noindent The primary contributions of this work are summarized as follows:
+\begin{itemize}
+  \item A hardware-native formulation of Mel-spaced NDFT projection as a direct audio frontend, mapping time-domain waveforms into Mel-frequency coordinates through unified General Matrix Multiplication (GEMM) operations, together with an analysis showing that coherent direct projection and conventional incoherent post-energy Mel aggregation are not strictly algebraically equivalent (Section~\ref{sec:formulations}).
+  \item A cross-platform latency and hardware-telemetry energy benchmark evaluating matmul-native audio frontends across four hardware acceleration generations spanning edge, workstation, and datacenter platforms (Section~\ref{sec:experiments}).
+  \item Downstream task validation on VoxCeleb1 gender classification and SPIRA COVID-19 detection, indicating representation fidelity and competitive empirical performance for MFCCT relative to conventional baselines (Section~\ref{sec:experiments}).
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Audio frontends.}
+The dominant audio frontend---short-time Fourier transform followed by
+triangular Mel filterbank aggregation---was introduced by Davis and
+Mermelstein~\cite{davis1980comparison} and has remained architecturally
+stable for four decades, despite relying on the Cooley--Tukey
+FFT~\cite{cooley1965algorithm}, which was not designed around modern
+matrix-accelerator execution paths.
+Learnable frontends replace this fixed pipeline with trainable
+parameters: SincNet~\cite{ravanelli2018} learns sinc-based filters
+from raw waveform; LEAF~\cite{zeghidour2021leaf} extends this approach with
+Gabor filters and per-channel energy normalization, at roughly
+$300\times$ the compute cost of a fixed Mel spectrogram.
+EfficientLEAF~\cite{schluter2022efficientleaf} reduces that overhead
+to~$3\%$ of LEAF's cost via inhomogeneous convolutions, yet concludes
+that \emph{``both [LEAF and EfficientLEAF] fail to consistently
+outperform a fixed mel filterbank---the quest for learnable audio
+frontends is not solved''}.
+Neither learnable approach reports hardware energy measurements or
+cross-platform GPU benchmarks.
+
+TMFWC~\cite{sebastian2025audio} proposes a time-domain Mel-frequency
+representation by synthesizing Mel-spaced sinusoidal basis functions and
+computing feature magnitudes directly from time-domain projections. While
+conceptually related to MelT in avoiding the conventional STFT+Mel
+pipeline, the method is presented using wavelet terminology and does not
+explicitly formulate the operation within the NDFT framework. Moreover,
+TMFWC does not investigate accelerator-oriented implementations, dense
+GEMM execution, cross-platform benchmarking, or hardware energy
+consumption. MelT instead formulates Mel-spaced projection as a
+GEMM-native NDFT frontend and evaluates its latency, energy efficiency,
+and downstream behavior across heterogeneous accelerator platforms. A
+structural comparison between TMFWC and MelT is summarized in
+Table~\ref{tab:tmfwc_comparison}.
+
+\begin{table}[h]
+\centering
+\caption{Architectural and structural comparison between TMFWC and MelT.}
+\label{tab:tmfwc_comparison}
+\small
+\setlength{\tabcolsep}{12pt}
+\small
+\begin{tabular}{lcc}
+\toprule
+Property / Feature & TMFWC~\cite{sebastian2025audio} & MelT \\
+\midrule
+Time-Domain Mel Representation      & Yes & Yes \\
+Time-Domain Mel Basis Functions     & Yes & Yes \\
+Magnitude from Real/Imaginary Components & Yes & Yes \\
+Explicit NDFT Formulation           & No  & Yes \\
+Dense GEMM Formulation              & No  & Yes \\
+Accelerator-Oriented Design         & No  & Yes \\
+Cross-Platform Benchmarking         & No  & Yes \\
+Chip-Level Energy Telemetry         & No  & Yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Dense matrix formulations in signal processing.}
+The Non-Uniform Discrete Fourier Transform (NDFT) has been studied in
+signal processing~\cite{bagchi1999book} and geophysical
+processing~\cite{duijndam1999}. Unlike the FFT, which evaluates the
+spectrum on a uniform frequency grid, the NDFT evaluates the Fourier
+transform at arbitrary frequency nodes and can be implemented as a
+matrix multiplication against a precomputed basis matrix.
+Lin~\cite{lin2018pynufft} formulated the NDFT as a GPU-resident tensor
+operation for non-Cartesian MRI reconstruction, reporting
+$5$--$13\times$ acceleration over CPU implementations.
+Potts et al.~\cite{potts2001fast} provide a widely cited tutorial on
+fast algorithms for nonequispaced Fourier transforms.
+These works establish that NDFT-as-matmul is computationally viable on
+modern accelerators. A review of the current literature indicates that prior work has not evaluated GEMM-native NDFT projection as a direct Mel-space audio frontend across heterogeneous accelerator platforms.
+
+\textbf{Energy measurement in AI inference.}
+Schwartz et al.~\cite{schwartz2020greenai} argue that computational
+efficiency---including energy---should be a first-class evaluation
+criterion in AI research alongside accuracy, coining the term
+\emph{Green AI}.
+Caspart et al.~\cite{caspart2022energy} demonstrate precise GPU energy
+measurement via NVML for heterogeneous deep learning workloads,
+establishing that runtime alone is insufficient to estimate energy
+consumption: actual power draw must be sampled directly from hardware
+counters.
+This methodology is adopted here---NVML on NVIDIA platforms and
+\texttt{powermetrics} on Apple SoCs---and applied to audio frontend
+inference, a setting for which chip-level frontend telemetry is rarely
+reported.
+
+\section{Methodology}
+\subsection{Matmul-Native Mel Frontends}
+\label{sec:formulations}
+
+Conventional Mel frontends follow a multi-stage approach in which a linear-frequency spectrum is computed before sparse integration into the Mel scale. In contrast, Direct Mel Projection operates directly at the target Mel-spaced frequency coordinates, thereby avoiding intermediate linear-frequency spectral tensors.
+
+Let \(x[n]\) denote a discrete-time signal sampled at frequency \(f_s\). Following framing and windowing procedures, Mel-spaced projection frequencies are defined through the Mel scale:
+\begin{equation}
+\mu(f) = 2595 \log_{10} \left( 1+\frac{f}{700} \right).
+\label{eq:mel_scale}
+\end{equation}
+
+For \(M\) projection frequencies bounded between \(f_{\min}\) and \(f_{\max}\), the target Mel locations are uniformly distributed as:
+\begin{equation}
+\mu_m = \mu_{\min} + \frac{m+1}{M+1} \left( \mu_{\max} - \mu_{\min} \right), \qquad m=0,\ldots,M-1,
+\label{eq:mel_locations}
+\end{equation}
+where the physical boundaries are defined by:
+\begin{equation}
+\mu_{\min} = 2595 \log_{10} \left( 1+\frac{f_{\min}}{700} \right), \qquad \mu_{\max} = 2595 \log_{10} \left( 1+\frac{f_{\max}}{700} \right).
+\label{eq:mel_limits}
+\end{equation}
+
+The corresponding analysis frequencies in hertz are obtained via the inverse Mel mapping:
+\begin{equation}
+f_m = 700 \left( 10^{\mu_m/2595} - 1 \right).
+\label{eq:inverse_mel}
+\end{equation}
+
+Let \(x_t[n]\) denote the \(t\)-th framed signal segment and \(\tilde{x}_t[n]=w[n]x_t[n]\) its windowed version. For a windowed discrete signal frame \(\tilde{x}_t[n]\), Direct Mel Projection computes the real and imaginary components through:
+\begin{equation}
+R_{t,m} = \sum_{n=0}^{N-1} \tilde{x}_t[n] \cos \left( \frac{2\pi f_m n}{f_s} \right),
+\label{eq:dmp_real}
+\end{equation}
+\begin{equation}
+I_{t,m} = \sum_{n=0}^{N-1} \tilde{x}_t[n] \sin \left( \frac{2\pi f_m n}{f_s} \right).
+\label{eq:dmp_imag}
+\end{equation}
+
+The resulting Mel-spaced projection energy is defined as:
+\begin{equation}
+S_{t,m} = R_{t,m}^{2} + I_{t,m}^{2}.
+\label{eq:dmp_energy}
+\end{equation}
+
+Unlike conventional Mel filtering, in which power values are first computed on uniformly spaced FFT bins and then aggregated through nonnegative triangular weights, Eq.~\eqref{eq:dmp_energy} applies a coherent time-domain projection before magnitude-squared energy resolution. Consequently, Direct Mel Projection should be interpreted as a Mel-spaced NDFT frontend rather than as an algebraically exact rearrangement of the conventional STFT$+$Mel computation.
+
+Equivalently, the sequence can be expressed natively as dense matrix multiplications. Let \(\mathbf{X}\in\mathbb{R}^{T\times N}\) denote the matrix composed of stacked unwindowed acoustic frames, such that windowing is absorbed into the fixed projection matrices. Fixed projection matrices are precomputed:
+\begin{equation}
+\mathbf{W}^{(r)}_{m,n} = w[n] \cos \left( \frac{2\pi f_m n}{f_s} \right), \qquad \mathbf{W}^{(i)}_{m,n} = w[n] \sin \left( \frac{2\pi f_m n}{f_s} \right).
+\label{eq:dmp_weights}
+\end{equation}
+
+The parallelized matrix projection pass is then formulated as:
+\begin{equation}
+\mathbf{R} = \mathbf{X} \left( \mathbf{W}^{(r)} \right)^{\top}, \qquad \mathbf{I} = \mathbf{X} \left( \mathbf{W}^{(i)} \right)^{\top},
+\label{eq:dmp_projection}
+\end{equation}
+with Mel-scale projection energies resolved via element-wise Hadamard multiplication ($\odot$):
+\begin{equation}
+\mathbf{S} = \mathbf{R} \odot \mathbf{R} + \mathbf{I} \odot \mathbf{I}.
+\label{eq:dmp_matrix_energy}
+\end{equation}
+Subsequent frontend variants differ only in the operations applied to the resulting matrix \(\mathbf{S}\).
+
+\subsubsection{MelT Formulation}
+MelT (Mel Transform Frontend) applies logarithmic compression directly to the extracted matrix \(\mathbf{S}\):
+\begin{equation}
+\mathbf{M}^{\mathrm{MelT}} = \log \left( \mathbf{S} + \epsilon \right) = \log \left( (\mathbf{X}(\mathbf{W}^{(r)})^{\top}) \odot (\mathbf{X}(\mathbf{W}^{(r)})^{\top}) + (\mathbf{X}(\mathbf{W}^{(i)})^{\top}) \odot (\mathbf{X}(\mathbf{W}^{(i)})^{\top}) + \epsilon \right).
+\label{eq:meltf_full}
+\end{equation}
+
+\subsubsection{MFCCT Formulation}
+MFCCT is defined as the cepstral extension of the Direct Mel Projection paradigm by applying an orthonormal Discrete Cosine Transform (DCT-II) matrix \(\mathbf{D}\in\mathbb{R}^{K\times M}\) to the log-compressed representation:
+\begin{equation}
+\mathbf{C}^{\mathrm{MFCCT}} = \mathbf{M}^{\mathrm{MelT}} \mathbf{D}^{\top} = \log \left( \mathbf{S} + \epsilon \right) \mathbf{D}^{\top}.
+\label{eq:mfcct_matrix}
+\end{equation}
+
+The computational distinction between conventional MFCC and the proposed
+MFCCT frontend is illustrated in Fig.~\ref{fig:mfcc_mfcct_pipeline}.
+
+% ── Architectural Pipelines ─────────────────────────────────────────────────
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.42cm,
+    block/.style={draw, rounded corners, align=center, minimum height=0.75cm, minimum width=2.65cm, font=\small},
+    arrow/.style={-{Latex[length=2mm]}, thick},
+    label/.style={font=\bfseries}
+]
+\tikzset{
+    frameop/.style={block, fill=blue!15}, windowop/.style={block, fill=cyan!15},
+    stftop/.style={block, fill=orange!20}, powerop/.style={block, fill=yellow!25},
+    melop/.style={block, fill=green!18}, projop/.style={block, fill=purple!15},
+    logop/.style={block, fill=red!12}, dctop/.style={block, fill=teal!15}, outop/.style={block, fill=gray!15}
+}
+% Left Column
+\node[label] (mfcc_label) {Conventional MFCC};
+\node[frameop, below=0.45cm of mfcc_label] (mfcc_frame) {Frame};
+\node[windowop, below=of mfcc_frame] (mfcc_window) {Window};
+\node[stftop, below=of mfcc_window, minimum height=1.05cm] (mfcc_stft) {STFT};
+\node[powerop, below=of mfcc_stft] (mfcc_power) {\(|\cdot|^2\)};
+\node[melop, below=of mfcc_power] (mfcc_mel) {Mel\\Filterbank};
+\node[logop, below=of mfcc_mel] (mfcc_log) {Log};
+\node[dctop, below=of mfcc_log] (mfcc_dct) {DCT-II};
+\node[outop, below=of mfcc_dct] (mfcc_out) {MFCC};
+
+\draw[arrow] (mfcc_frame) -- (mfcc_window); \draw[arrow] (mfcc_window) -- (mfcc_stft);
+\draw[arrow] (mfcc_stft) -- (mfcc_power);
+\draw[arrow] (mfcc_power) -- (mfcc_mel);
+\draw[arrow] (mfcc_mel) -- (mfcc_log); \draw[arrow] (mfcc_log) -- (mfcc_dct); \draw[arrow] (mfcc_dct) -- (mfcc_out);
+
+% Right Column
+\node[label, right=3.8cm of mfcc_label] (mfcct_label) {Proposed MFCCT};
+\node[frameop, below=0.45cm of mfcct_label] (mfcct_frame) {Frame};
+\node[windowop, below=of mfcct_frame] (mfcct_window) {Window};
+\node[projop, below=of mfcct_window, minimum height=1.05cm] (mfcct_proj) {Direct Mel\\Projection};
+\node[powerop, below=of mfcct_proj] (mfcct_power) {\(|\cdot|^2\)};
+
+\node[logop, at={(mfcct_power |- mfcc_log)}] (mfcct_log) {Log};
+\node[dctop, at={(mfcct_power |- mfcc_dct)}] (mfcct_dct) {DCT-II};
+\node[outop, at={(mfcct_power |- mfcc_out)}] (mfcct_out) {MFCCT};
+
+\draw[arrow] (mfcct_frame) -- (mfcct_window); \draw[arrow] (mfcct_window) -- (mfcct_proj);
+\draw[arrow] (mfcct_proj) -- (mfcct_power); \draw[arrow] (mfcct_power) -- (mfcct_log);
+\draw[arrow] (mfcct_log) -- (mfcct_dct); \draw[arrow] (mfcct_dct) -- (mfcct_out);
+\end{tikzpicture}
+\caption{Computational layout comparing conventional MFCC extraction with the proposed matmul-dense MFCCT frontend configuration.}
+\label{fig:mfcc_mfcct_pipeline}
+\end{figure*}
+
+\subsection{Computational Complexity and Architectural Realization}
+\label{subsec:complexity}
+
+A standard sequential audio frontend evaluates windowed data through an intermediate linear-frequency spectrum before aggregation. Let \(N\) denote the window frame length, \(M\) the number of target Mel frequency bins, and \(T\) the total number of frames. For a single frame, a standard radix-2 FFT requires \(\mathcal{O}(N \log_2 N)\) operations, followed by sparse Mel filterbank multiplication:
+\begin{equation}
+\text{Complexity}_{\text{Conventional}} = \mathcal{O}\left( N \log_2 N + \operatorname{nnz}(\mathbf{F}_{\mathrm{Mel}}) \right), \qquad \operatorname{nnz}(\mathbf{F}_{\mathrm{Mel}}) \le M\left(\frac{N}{2}+1\right).
+\label{eq:complexity_conv}
+\end{equation}
+
+In contrast, evaluating the Mel-spaced NDFT basis directly at the target frequencies yields the following per-frame arithmetic scaling:
+\begin{equation}
+\text{Complexity}_{\text{Proposed}} = \mathcal{O}\left( N \cdot M \right).
+\label{eq:complexity_proposed}
+\end{equation}
+For a full utterance, both expressions scale linearly with \(T\) before accelerator-level parallelization.
+
+Asymptotically, FFT-based approaches remain mathematically favorable when \(N\) is large and hardware effects are abstracted away. However, latency on modern deep learning accelerators is often not determined by floating-point operation count alone; kernel launch overhead, intermediate tensor allocation, memory traffic, sparse indexing, and cache behavior can dominate realized runtime. Mapping feature extraction into dense General Matrix Multiplication (GEMM) operations exposes a regular compute pattern with high arithmetic intensity and mature accelerator support. The resulting formulation trades asymptotic FFT efficiency for a hardware-native execution path that is better aligned with tensor-oriented accelerator backends in the compact-\(M\) regime typical of neural audio frontends.
+
+\section{Experiments and Results}
+\label{sec:experiments}
+
+\subsection{Experimental Setup}
+\label{subsec:setup}
+
+\textbf{Hardware Infrastructure.}
+Evaluation was conducted across four execution platforms spanning edge, workstation, and datacenter deployment settings, as summarized in Table~\ref{tab:hardware}.
+\begin{table}[t]
+\centering
+\caption{Hardware platforms used for evaluation.}
+\label{tab:hardware}
+\small
+\begin{tabular}{llll}
+\toprule
+Tier & Platform & Memory & Backend \\
+\midrule
+Edge &
+Apple A18 Pro &
+Unified &
+MLX / MPS \\
+Workstation &
+Apple M4 Pro &
+Unified &
+MLX / MPS \\
+Legacy Datacenter &
+Tesla V100 &
+32 GB &
+CUDA + TF32 \\
+Modern Datacenter &
+H100 &
+80 GB HBM3 &
+CUDA + TF32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+NVIDIA results were obtained with PyTorch CUDA and TF32 enabled. Apple results used the fastest available backend per (frontend, duration) pair among PyTorch MPS and MLX GPU.
+
+\textbf{Audio Configuration.}
+All benchmarks used real LibriSpeech speech signals resampled to
+\SI{16}{\kilo\hertz}, with durations ranging from
+\SI{1}{\second} to \SI{160}{\second}. Frontend parameters are summarized
+in Table~\ref{tab:audio_config}. Cepstral configurations were selected
+to maintain structural symmetry with standard \texttt{librosa}
+implementations~\cite{librosa}.
+
+\begin{table}[t]
+\centering
+\caption{Audio frontend configuration.}
+\label{tab:audio_config}
+\small
+\begin{tabular}{lcc}
+\toprule
+Parameter & Spectral & Cepstral \\
+\midrule
+Sample Rate & 16 kHz & 16 kHz \\
+Frame Length $N$ & 400 (25 ms) & 1200 (75 ms) \\
+Hop Size $H$ & 160 (10 ms) & 160 (10 ms) \\
+Mel Bins $M$ & 80 & 128 \\
+MFCC Coefficients $K$ & -- & 13 \\
+$f_{\min}$ & 80 Hz & 0 Hz \\
+$f_{\max}$ & 7600 Hz & 8000 Hz \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Statistical Methodology.}
+Each (frontend, backend, duration) configuration was measured across 20 independent trials. Each individual trial computed the median of 200 timed execution calls following 50 explicit warmup iterations. Reported metrics reflect the median of the 20 distinct trial medians, providing robustness against transient system interrupt noise.
+
+\textbf{Energy Measurement.}
+NVIDIA platforms employed NVML telemetry via \texttt{nvmlDeviceGetPowerUsage}, sampled at a \SI{100}{\milli\second} frequency during repeated-call measurement windows. Apple platforms used the \texttt{powermetrics} profiling tool to capture full chip-level power draw, including CPU and GPU activity. Total inference energy was computed as \(E = \bar{P} \times \bar{t}\), where \(\bar{P}\) denotes the median sampled power during the measurement window and \(\bar{t}\) denotes the median per-call latency. Because hardware power counters have coarser temporal resolution than individual sub-millisecond frontend calls, power is interpreted as steady-state draw over repeated execution windows rather than as instantaneous per-call telemetry. Accordingly, energy values are interpreted as within-platform comparisons between frontend implementations rather than as absolute cross-platform energy rankings.
+
+\begin{table*}[t]
+\centering
+\caption{Performance and energy comparison between the conventional STFT+Mel pipeline and the proposed MelT frontend at the maximum evaluated context length (\SI{160}{\second}). Metrics correspond to the fastest available backend for each frontend across PyTorch CUDA, MPS, CPU, and MLX runtimes.}
+\label{tab:hardware_telemetry}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccc}
+\toprule
+Platform & Latency (ms) & Speedup & Energy (mJ) & Energy & STFT Power (W) & MelT Power (W) \\
+& STFT+Mel / MelT& & STFT+Mel / MelT& Reduction & Median [P25, P75] & Median [P25, P75] \\
+\midrule
+H100 80GB & $0.145 / 0.076$ & $1.92\times$ & $63.4 / 23.2$ & $2.74\times$ & $438.1$ $[438.0, 438.2]$ & $309.0$ $[308.5, 309.1]$ \\
+V100 32GB & $0.468 / 0.345$ & $1.36\times$ & $109.5 / 90.9$ & $1.20\times$ & $233.9$ $[233.8, 234.1]$ & $263.4$ $[262.7, 264.2]$ \\
+M4 Pro    & $1.362 / 0.914 $ & $1.49\times$ & $45.8 / 13.5$ & $3.40\times$ & \phantom{000}$17.3$ $[17.3, 17.4]$ & $\phantom{000}16.0$ $[15.8, 17.1]$ \\
+A18 Pro   & $9.981 / 2.664$ & $3.75\times$ & $37.3 / 10.6$ & $3.52\times$ & $\phantom{000}3.68$ $[3.66, 3.69]$ & $\phantom{000}3.71$ $[3.71, 3.72]$ \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\subsection{Latency and Throughput Analysis}
+\label{subsec:latency}
+
+Table~\ref{tab:hardware_telemetry} summarizes latency performance at the maximum evaluated signal duration of \SI{160}{\second}. Acceleration gains increase with input duration across the evaluated architectures, as shown empirically in the two panels of Fig.~\ref{fig:latency_speedup}. At the shortest evaluated duration (\SI{1}{\second}), backend dispatch overheads remain visible, yielding a modest $1.19\times$ speedup on the H100 and an approximately $2\times$ speedup on the A18 Pro, as shown in Fig.~\ref{fig:latency_speedup}, Panel B. As audio duration increases to \SI{160}{\second}, the matmul-dense formulation enters a higher-throughput execution regime, establishing latency reductions of \(1.92\times\) and \(3.75\times\), respectively. On the Apple M4 Pro workstation, a \SI{160}{\second} signal requires \SI{1.362}{\milli\second} with the conventional pipeline, whereas the same segment is processed by MelT in \SI{0.914}{\milli\second}, consistent with reduced irregular indexing and improved utilization of matrix-oriented execution paths.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figure1_latency_speedup.pdf}
+    \caption{Latency scaling (Panel A) and corresponding speedup (Panel B) of MelT relative to the conventional STFT$+$Mel pipeline. Panel A shows edge inference latency on the Apple A18 Pro, while Panel B shows speedup scaling on the Apple A18 Pro and NVIDIA H100 for input durations ranging from \SI{1}{\second} to \SI{160}{\second}.}
+    \label{fig:latency_speedup}
+\end{figure*}
+
+\subsection{Energy Footprint and Sustainability Metrics}
+\label{subsec:energy}
+
+As shown in Table~\ref{tab:hardware_telemetry} and visualized in Fig.~\ref{fig:energy_footprint}, energy reductions can exceed latency gains when lower execution time is accompanied by reduced chip-level power draw. On the H100, processing the maximum context yields a median hardware draw of \SI{438.1}{\watt} under the conventional STFT$+$Mel pipeline, whereas the dense Direct Mel Projection path yields \SI{309.0}{\watt}. This corresponds to a \SI{29.4}{\percent} reduction in median power draw, which combines with the latency improvement to produce a \(2.74\times\) reduction in active energy. On the A18 Pro, median power remains approximately constant between the two frontends (\SI{3.68}{\watt} vs.\ \SI{3.71}{\watt}); therefore, the \(3.52\times\) energy reduction is primarily attributable to shorter active execution time rather than lower instantaneous power.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\textwidth]{figure2_energy_footprint.pdf}
+    \caption{Hardware energy consumption in millijoules over a logarithmic execution scaling continuum.}
+    \label{fig:energy_footprint}
+\end{figure}
+
+\subsection{Representation Fidelity and Downstream Invariance}
+\label{subsec:similarity}
+
+To quantify the downstream impact of coherent versus incoherent frequency aggregation, frame-level feature matrices were compared using cosine similarity metrics. The structural similarity between MelT and STFT$+$Mel consistently remains between \(0.93\) and \(0.95\), indicating close spatial alignment despite the different order of projection and energy aggregation operations.
+
+\begin{table}[h]
+\centering
+\caption{Respiratory deficit classification metrics on the SPIRA dataset.}
+\label{tab:spira_metrics}
+\small
+\setlength{\tabcolsep}{12pt}
+\begin{tabular}{lccc}
+\toprule
+  & Baseline MFCC (Test) & MFCCT (CV Mean $\pm$ Std) & MFCCT (Test) \\
+\midrule
+Accuracy    & $0.9719$ & $0.9686 \pm 0.0134$ & $0.9851$ \\
+Precision   & $0.9663$ & $0.9644 \pm 0.0121$ & $0.9845$ \\
+Recall      & $0.9813$ & $0.9903 \pm 0.0098$ & $0.9875$ \\
+$F_1$ Score & $0.9737$ & $0.9772 \pm 0.0099$ & $0.9860$ \\
+AUC         & $0.9976$ & $0.9909 \pm 0.0108$ & $0.9993$ \\
+\bottomrule
+\end{tabular}
+
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Gender classification accuracy on VoxCeleb1. Cross-evaluation tests representations trained with the conventional baseline frontend and evaluated with the matmul-native frontend.}
+\label{tab:voxceleb_cross}
+\small
+\setlength{\tabcolsep}{12pt}
+\begin{tabular}{lcc}
+\toprule
+Frontend Target & Same-Frontend Acc. & Cross-Eval Acc. \\
+\midrule
+Standard MFCC        & $97.95\%$ & N/A \\
+MFCCT       & $97.84\%$ & $96.51\%$ \\
+Traditional STFT+Mel & $88.81\%$ & N/A \\
+MelT        & $88.91\%$ & $85.52\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Downstream evaluation on VoxCeleb1~\cite{voxceleb1} gender classification (Table~\ref{tab:voxceleb_cross}) indicates comparable feature utility, with MFCCT remaining within 0.2 percentage points of the standard MFCC baseline (97.84\% vs.\ 97.95\%). Cross-evaluation metrics further indicate that models trained on conventional STFT-derived feature vectors retain substantial performance when evaluated on matmul-native features. On clinical respiratory tasks using SPIRA COVID-19 classifiers (Table~\ref{tab:spira_metrics}), MFCCT yields higher measured test metrics, increasing F1 score from \(0.9737\) to \(0.9860\). This observed improvement may be related to coherent projection prior to energy resolution, although further empirical investigation and statistical validation are required to characterize the underlying structural effects. The present work does not attempt to establish statistical superiority of MFCCT over MFCC; the reported results should be interpreted as empirical observations motivating future investigation.
+
+\subsection{Computational Generalization to MFCCT}
+\label{subsec:mfcct_compute}
+
+Because MFCCT reuses the same GEMM-native Direct Mel Projection stage employed by MelT and differs only through the addition of logarithmic compression and a fixed DCT-II transform, similar computational behavior is expected. To verify that the observed hardware benefits are not specific to the MelT representation, MFCC and MFCCT were benchmarked on the same hardware platforms and evaluation protocol.
+
+\begin{table}[t]
+\centering
+\caption{Maximum observed acceleration and energy reduction of MFCCT relative to conventional MFCC extraction at \SI{160}{\second}.}
+\label{tab:mfcct_summary}
+\small
+\setlength{\tabcolsep}{12pt}
+\begin{tabular}{lcc}
+\toprule
+Platform & Latency Gain & Energy Gain \\
+\midrule
+Apple A18 Pro & $3.65\times$ & $3.39\times$ \\
+Apple M4 Pro  & $1.51\times$ & $3.15\times$ \\
+NVIDIA H100   & $1.85\times$ & $2.51\times$ \\
+NVIDIA V100   & $1.35\times$ & $1.20\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:mfcct_summary}, the cepstral extension preserves the computational advantages of the proposed formulation across all evaluated hardware platforms. The largest gains are observed on Apple Silicon devices, where MFCCT achieves up to a $3.65\times$ latency reduction and a $3.39\times$ reduction in energy consumption relative to conventional MFCC extraction. Similar trends are observed on datacenter accelerators, indicating that the benefits of matmul-native frontend computation extend beyond MelT and remain present after cepstral transformation.
+
+\subsection{Scaling with the Number of Mel Bins}
+\label{subsec:m_sweep}
+
+To empirically characterize the scaling behavior implied by the \(\mathcal{O}(N M)\) projection cost, an additional sweep was performed over the number of Mel bins \(M\) on the NVIDIA H100 at the maximum evaluated context length of \SI{160}{\second}.
+
+\begin{table}[t]
+\centering
+\caption{MelT speedup relative to the conventional STFT$+$Mel pipeline as a function of the number of Mel bins \(M\) on the NVIDIA H100 at \SI{160}{\second}.}
+\label{tab:m_sweep}
+\small
+\setlength{\tabcolsep}{12pt}
+\begin{tabular}{cc}
+\toprule
+Mel Bins (\(M\)) & Speedup \\
+\midrule
+40  & $2.08\times$ \\
+80  & $1.92\times$ \\
+128 & $1.75\times$ \\
+256 & $1.39\times$ \\
+512 & $1.01\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:m_sweep}, the speedup decreases
+monotonically as \(M\) increases, consistent with the expected
+\(\mathcal{O}(N M)\) arithmetic scaling of Direct Mel Projection.
+Nevertheless, the proposed formulation remains advantageous
+throughout the \(40\)--\(512\) Mel-bin range evaluated in this
+study. In particular, MelT retains speedups of
+\(1.88\times\) and \(1.75\times\) at \(M=80\) and \(M=128\),
+respectively, corresponding to the operating regime commonly
+used by contemporary neural audio frontends. The results therefore indicate that the practical crossover point occurs near the upper end of the evaluated range, while MelT remains advantageous in the Mel-resolution regime typically employed in modern speech and audio systems.
+
+\section{Discussion}
+\label{sec:discussion}
+
+The central contribution of this work is therefore not a new spectral transform, but the observation that Mel-space projection can be reformulated as a GEMM-native computation whose hardware behavior differs substantially from conventional STFT-based frontends. Conventional audio pipelines were historically designed around the asymptotic efficiency of FFT-based algorithms, whereas modern inference hardware increasingly derives performance from dense matrix multiplication engines. Consequently, theoretical operation count alone is often insufficient to predict realized latency.
+
+Across all evaluated platforms, MelT consistently reduced execution time relative to the conventional STFT$+$Mel pipeline. The magnitude of the improvement varied by architecture, ranging from 1.36$\times$ on the NVIDIA V100 to 3.75$\times$ on the Apple A18 Pro. This variability suggests that frontend performance is influenced not only by arithmetic complexity, but also by backend-specific factors such as kernel dispatch overhead, intermediate tensor allocation, memory movement, and the efficiency of matrix-oriented execution paths. The larger gains observed on Apple Silicon indicate that unified-memory accelerators may benefit particularly strongly from reducing multi-stage frontend processing into a small number of dense operations.
+
+The energy measurements further support this interpretation. On some platforms, such as the H100, energy reductions exceeded what would be expected from latency improvements alone because lower runtime coincided with reduced chip-level power draw. On others, such as the A18 Pro, power consumption remained approximately constant and energy savings were primarily attributable to shorter execution time. Together, these observations suggest that frontend restructuring can influence both execution efficiency and power behavior, depending on the underlying hardware architecture.
+
+An important observation is that the computational advantages are not limited to MelT itself. The cepstral extension MFCCT reuses the same Direct Mel Projection stage and differs only through logarithmic compression and a fixed DCT-II transform. Despite this additional processing, MFCCT preserved the same qualitative latency and energy trends across all evaluated platforms. This result suggests that the observed gains arise from the matmul-native projection mechanism rather than from a particular output representation, indicating that the approach may generalize to broader classes of spectral and cepstral frontends.
+
+From a signal-processing perspective, Direct Mel Projection should not be interpreted as an algebraically exact reformulation of conventional Mel filtering. The two pipelines differ in the ordering of projection and energy aggregation operations, resulting in a coherent Mel-spaced projection rather than an incoherent aggregation of FFT-bin energies. Nevertheless, the downstream experiments indicate that these differences do not substantially degrade feature utility. Cosine similarities remained high, cross-evaluation experiments retained most classification performance, and MFCCT achieved competitive results, with improved measured performance on the SPIRA task. While these findings do not establish superiority of the representation itself, they suggest that substantial computational gains can be obtained without sacrificing practical effectiveness.
+
+The principal limitation of the proposed formulation concerns scaling. As shown in Table~\ref{tab:m_sweep}, the measured speedup decreases as \(M\) increases, consistent with the expected \(\mathcal{O}(N M)\) arithmetic growth. FFT-based methods retain a favorable asymptotic complexity of $\mathcal{O}(N \log_{2} N)$, whereas Direct Mel Projection scales as $\mathcal{O}(N M)$. Consequently, the proposed approach is most attractive in the compact-bin regime commonly used by modern neural audio systems, where $M$ typically lies between 64 and 128. The present study focuses on this practical operating region. Future work should further characterize this crossover across additional frame lengths, frontend parameterizations, accelerator architectures, and larger downstream tasks.
+
+Overall, the results support a broader systems-level observation: as AI accelerators continue to evolve toward increasingly specialized dense linear algebra hardware, signal-processing frontends designed around matrix-native execution may become preferable to architectures optimized primarily for classical algorithmic complexity. In this context, MelT and MFCCT represent examples of a more general design philosophy in which frontend computation is co-designed with the execution characteristics of modern inference hardware.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This work demonstrates that conventional multi-stage acoustic frontends can be redesigned to align with the dense matrix multiplication paradigms that dominate modern deep learning hardware. By formulating Direct Mel Projection as a unified dense NDFT-based projection, intermediate linear-frequency spectral allocations are avoided and the frontend is expressed through accelerator-friendly GEMM operations. This architectural change achieves up to a 3.75$\times$ speedup in inference latency and a corresponding 3.52$\times$ reduction in hardware energy footprint while maintaining downstream classification accuracy across both speech identification and clinical diagnostic classification tasks. Similar computational trends were observed for the cepstral extension MFCCT, indicating that the benefits of the proposed formulation extend beyond a single frontend representation.
+
+The NDFT-as-matmul identity itself is not claimed as a novel mathematical result. The contribution instead lies in formulating Mel-spaced NDFT projection as a GEMM-native audio frontend and evaluating its latency, energy, representation fidelity, and downstream behavior across heterogeneous accelerator platforms. The results further indicate that these computational advantages persist after cepstral transformation, suggesting that matmul-native frontend design may generalize to broader classes of audio representations.
+
+As specialized deep learning accelerators continue to prioritize dense matrix operations over irregular sequential logic paths, signal-processing frontends designed around matrix-native execution may become increasingly attractive. In this context, MelT and MFCCT illustrate how classical audio feature extraction can be reformulated to better exploit contemporary hardware while preserving practical utility for downstream machine learning tasks.
+
+\bibliographystyle{IEEEtran}
+\bibliography{main} 
+
+\end{document}

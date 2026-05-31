@@ -1,0 +1,92 @@
+======================================================================
+ENERGY REPORT  —  MFCCT vs MFCC  (real LibriSpeech audio)
+Paper     : NDFT as Matrix Multiplication: Efficient Single-Stage Audio Frontends for Modern Accelerators
+Script    : exp-arxiv-02 / energy_mfcct.py
+Provenance: git:90f68ee
+Generated : 2026-05-29T07:37:12.689182
+Machine   : newton.local_Apple_M4_Pro
+Host      : newton.local
+Accel     : Apple_M4_Pro
+Backend   : mps
+OS        : macOS-26.3.1-arm64-arm-64bit
+Python    : 3.11.15
+Energy    : powermetrics
+======================================================================
+
+── Libraries  ───────────────────────────────────────────────────────
+  torch          2.12.0
+  numpy          2.4.6
+  soundfile      0.13.1
+  pynvml         n/a
+
+── DSP Parameters  ──────────────────────────────────────────────────
+  SR=16000  FRAME_LEN=400  HOP_LEN=160
+  N_MELS=80  N_MFCC=13  F_MIN=80.0  F_MAX=7600.0
+  DCT: orthonormal DCT-II (scipy / librosa / Kaldi convention)
+  Durations: [1, 3, 5, 10, 20, 40, 80, 160] s
+
+── Benchmark Parameters  ─────────────────────────────────────────────
+  N_WARMUP=50  N_TIMED=200  N_TRIALS=20
+  Metric: median of 20 trial-medians (each trial = median of 200 calls after 50 warmups)
+  (identical to benchmark_v2_mfcct.py)
+
+── Energy Parameters  ────────────────────────────────────────────────
+  N_ENERGY_TRIALS=10  TARGET_ENERGY_S=2.0  N_POWER_WARMUP=20  NVML_SAMPLE_MS=100
+  Warmup: 20 calls once before all trials (steady-state)
+  Formula: energy_mj = median_power_W × median_latency_s × 1000
+  NOTE: NVIDIA power includes idle board baseline (not idle-subtracted).
+
+── Latency (median_ms)  ─────────────────────────────────────────────
+
+    Dur  Frames           MFCCT            MFCC
+  ---------------------------------------------
+     1s      98          0.1837          0.2310
+     3s     298          0.1891          0.2063
+     5s     498          0.2092          0.2133
+    10s     998          0.2465          0.2558
+    20s    1998          0.3244          0.3985
+    40s    3998          0.4405          0.6484
+    80s    7998          0.6117          1.2918
+   160s   15998          0.9015          2.5116
+
+── Energy (mJ)  ─────────────────────────────────────────────────────
+
+    Dur  Frames           MFCCT            MFCC
+  ---------------------------------------------
+     1s      98          0.7353          0.8703
+     3s     298          0.9267          1.3339
+     5s     498          1.1557          1.6696
+    10s     998          1.6017          2.4629
+    20s    1998          2.2980          4.2835
+    40s    3998          3.6579          8.1790
+    80s    7998          6.6991         19.6455
+   160s   15998         13.8165         43.4772
+
+── Power (W)  median [P25, P75]  ─────────────────────────────────────
+
+    Dur  Frames                   MFCCT                    MFCC
+  -------------------------------------------------------------
+     1s      98   4.002 [ 3.982, 4.015]   3.768 [ 3.736, 3.783]
+     3s     298   4.900 [ 4.864, 4.926]   6.466 [ 6.427, 6.495]
+     5s     498   5.523 [ 5.485, 5.542]   7.828 [ 7.816, 7.867]
+    10s     998   6.498 [ 6.493, 6.502]   9.629 [ 9.604, 9.675]
+    20s    1998   7.085 [ 7.058, 7.108]  10.750 [10.619,10.800]
+    40s    3998   8.303 [ 8.298, 8.493]  12.613 [12.575,12.695]
+    80s    7998  10.952 [10.910,10.995]  15.208 [15.169,15.278]
+   160s   15998  15.326 [15.287,15.452]  17.311 [17.270,17.322]
+
+── Speedup — MFCC / MFCCT  ──────────────────────────────────────────
+
+    Dur      MFCCT (ms)       MFCC (ms)    Lat ×    MFCCT (mJ)       MFCC (mJ)    Erg ×
+  --------------------------------------------------------------------------------
+     1s          0.1837          0.2310    1.26×        0.7353          0.8703    1.18×
+     3s          0.1891          0.2063    1.09×        0.9267          1.3339    1.44×
+     5s          0.2092          0.2133    1.02×        1.1557          1.6696    1.44×
+    10s          0.2465          0.2558    1.04×        1.6017          2.4629    1.54×
+    20s          0.3244          0.3985    1.23×         2.298          4.2835    1.86×
+    40s          0.4405          0.6484    1.47×        3.6579           8.179    2.24×
+    80s          0.6117          1.2918    2.11×        6.6991         19.6455    2.93×
+   160s          0.9015          2.5116    2.79×       13.8165         43.4772    3.15×
+
+Apple energy = GPU + CPU (chip-level, powermetrics).
+NVIDIA energy = GPU die only (pynvml nvmlDeviceGetPowerUsage).

@@ -1,0 +1,15 @@
+# SPIRA biomarker — Python dependencies
+# Install with:  pip install -r requirements.txt
+#
+# Tested with Python 3.10 / 3.11 on Linux (CUDA 11.8 / 12.1) and macOS (CPU).
+# For GPU training, install the CUDA-enabled PyTorch wheel from pytorch.org
+# before running pip install -r requirements.txt.
+#   e.g.  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
+
+torch>=2.0.0
+numpy>=1.24.0
+pandas>=1.5.0
+librosa>=0.10.0
+scikit-learn>=1.2.0
+tqdm>=4.65.0
+soundfile>=0.12.1      # backend used by librosa for WAV I/O

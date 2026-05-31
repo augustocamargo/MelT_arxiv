@@ -1,0 +1,91 @@
+======================================================================
+ENERGY REPORT  —  MelTF vs STFT+Mel  (real LibriSpeech audio)
+Paper     : NDFT as Matrix Multiplication: Efficient Single-Stage Audio Frontends for Modern Accelerators
+Script    : exp-arxiv-02 / energy_melt.py
+Provenance: sha256:bee4171c4771
+Generated : 2026-05-28T19:40:54.817740
+Machine   : neo.local_Apple_A18_Pro
+Host      : neo.local
+Accel     : Apple_A18_Pro
+Backend   : mps
+OS        : macOS-26.4-arm64-arm-64bit
+Python    : 3.11.15
+Energy    : powermetrics
+======================================================================
+
+── Libraries  ───────────────────────────────────────────────────────
+  torch          2.12.0
+  numpy          2.4.6
+  soundfile      0.13.1
+  pynvml         n/a
+
+── DSP Parameters  ──────────────────────────────────────────────────
+  SR=16000  FRAME_LEN=400  HOP_LEN=160
+  N_MELS=80  F_MIN=80.0  F_MAX=7600.0
+  Durations: [1, 3, 5, 10, 20, 40, 80, 160] s
+
+── Benchmark Parameters  ─────────────────────────────────────────────
+  N_WARMUP=50  N_TIMED=200  N_TRIALS=20
+  Metric: median of 20 trial-medians (each trial = median of 200 calls after 50 warmups)
+  (identical to benchmark_v2_melt.py)
+
+── Energy Parameters  ────────────────────────────────────────────────
+  N_ENERGY_TRIALS=10  TARGET_ENERGY_S=2.0  N_POWER_WARMUP=20  NVML_SAMPLE_MS=100
+  Warmup: 20 calls once before all trials (steady-state)
+  Formula: energy_mj = median_power_W × median_latency_s × 1000
+  NOTE: NVIDIA power includes idle board baseline (not idle-subtracted).
+
+── Latency (median_ms)  ──────────────────────────────────────────────
+
+    Dur  Frames           MelTF        STFT+Mel
+  ---------------------------------------------
+     1s      98          0.2157          0.1836
+     3s     298          0.2595          0.2693
+     5s     498          0.2869          0.3299
+    10s     998          0.3450          0.4837
+    20s    1998          0.4787          0.8563
+    40s    3998          0.8385          1.9525
+    80s    7998          1.4852          4.4934
+   160s   15998          2.8579         10.1518
+
+── Power (W)  median [P25, P75]  ─────────────────────────────────────
+
+    Dur  Frames                   MelTF                STFT+Mel
+  -------------------------------------------------------------
+     1s      98   2.950 [ 2.822, 3.194]   4.081 [ 4.044, 4.110]
+     3s     298   3.296 [ 3.291, 3.305]   4.376 [ 4.253, 4.467]
+     5s     498   4.014 [ 4.006, 4.026]   4.779 [ 4.760, 4.812]
+    10s     998   4.738 [ 4.724, 4.749]   5.341 [ 5.315, 5.357]
+    20s    1998   4.993 [ 4.982, 5.001]   5.151 [ 5.141, 5.160]
+    40s    3998   4.935 [ 4.926, 4.948]   4.502 [ 4.412, 4.542]
+    80s    7998   4.551 [ 4.473, 4.611]   3.678 [ 3.669, 3.798]
+   160s   15998   3.711 [ 3.710, 3.719]   3.677 [ 3.663, 3.692]
+
+── Energy (mJ)  ──────────────────────────────────────────────────────
+
+    Dur  Frames           MelTF        STFT+Mel
+  ---------------------------------------------
+     1s      98          0.6363          0.7493
+     3s     298          0.8553          1.1785
+     5s     498          1.1517          1.5767
+    10s     998          1.6350          2.5832
+    20s    1998          2.3899          4.4108
+    40s    3998          4.1381          8.7891
+    80s    7998          6.7587         16.5269
+   160s   15998         10.6052         37.3264
+
+── Speedup — STFT+Mel / MelTF  ──────────────────────────────────────
+
+    Dur      MelTF (ms)   STFT+Mel (ms)    Lat ×    MelTF (mJ)   STFT+Mel (mJ)    Erg ×
+  --------------------------------------------------------------------------------
+     1s          0.2157          0.1836    0.85×        0.6363          0.7493    1.18×
+     3s          0.2595          0.2693    1.04×        0.8553          1.1785    1.38×
+     5s          0.2869          0.3299    1.15×        1.1517          1.5767    1.37×
+    10s          0.3450          0.4837    1.40×         1.635          2.5832    1.58×
+    20s          0.4787          0.8563    1.79×        2.3899          4.4108    1.85×
+    40s          0.8385          1.9525    2.33×        4.1381          8.7891    2.12×
+    80s          1.4852          4.4934    3.03×        6.7587         16.5269    2.45×
+   160s          2.8579         10.1518    3.55×       10.6052         37.3264    3.52×
+
+Apple energy = GPU + CPU (chip-level, powermetrics).
+NVIDIA energy = GPU die only (pynvml nvmlDeviceGetPowerUsage).

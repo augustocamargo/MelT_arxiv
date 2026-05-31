@@ -1,0 +1,84 @@
+======================================================================
+LATENCY REPORT  —  MFCCT vs MFCC  (real LibriSpeech audio)
+Paper     : NDFT as Matrix Multiplication: Efficient Single-Stage Audio Frontends for Modern Accelerators
+Script    : exp-arxiv-01 / benchmark_v2_mfcct.py
+Provenance: sha256:4780d12eaa48
+Generated : 2026-05-29T03:21:58.503416
+Machine   : tossal_Tesla_V100-SXM2-32GB
+Host      : tossal
+Accel     : Tesla V100-SXM2-32GB
+Backend   : cuda
+OS        : Linux-5.4.0-216-generic-x86_64-with-glibc2.17
+Python    : 3.8.19
+======================================================================
+
+── Libraries  ───────────────────────────────────────────────────────
+  torch          2.3.1
+  numpy          1.22.3
+  soundfile      0.13.1
+  mlx            n/a
+
+── DSP Parameters  ──────────────────────────────────────────────────
+  SR=16000  FRAME_LEN=400  HOP_LEN=160
+  N_MELS=80  N_MFCC=13  F_MIN=80.0  F_MAX=7600.0
+  DCT: orthonormal DCT-II  (scipy / librosa / Kaldi convention)
+  Durations: [1, 3, 5, 10, 20, 40, 80, 160] s
+
+── Benchmark Parameters  ─────────────────────────────────────────────
+  N_WARMUP=50  N_TIMED=200  N_TRIALS=20
+  Backends run: NumPy, PyTorch CPU, PyTorch CUDA
+  Metric: median of 20 trial-medians (each trial = median of 200 timed calls after 50 warmups)
+
+── Results (median_ms)  ──────────────────────────────────────────────
+
+    Dur  Frames     MFCCT·NumPy  MFCCT·PyTorch   MFCCT·PyTorch       MFCC·NumPy   MFCC·PyTorch    MFCC·PyTorch 
+  -------------------------------------------------------------------------------------------------------------
+     1s      98          0.3809          0.3147          0.1744          1.0651          0.4449          0.2290
+     3s     298          0.9061          0.8268          0.1777          3.1063          1.1429          0.2306
+     5s     498          1.4318          1.3583          0.1832          5.1489          1.8855          0.2391
+    10s     998          2.7937          2.6713          0.1796         10.2792          3.6633          0.2402
+    20s    1998          5.4859          5.2766          0.1776         18.4729          7.2337          0.2370
+    40s    3998         10.8267         10.4071          0.1776         41.6601         14.7212          0.2382
+    80s    7998         22.0381         21.2868          0.2113        111.0004         30.2583          0.2665
+   160s   15998         47.5426         48.0033          0.3589        226.4419        117.1007          0.4840
+
+── NumPy BLAS/LAPACK config  ─────────────────────────────────────────
+  blas_info:
+      libraries = ['cblas', 'blas', 'cblas', 'blas']
+      library_dirs = ['/home/pateta/anaconda3/envs/acl2021_/lib']
+      include_dirs = ['/home/pateta/anaconda3/envs/acl2021_/include']
+      language = c
+      define_macros = [('HAVE_CBLAS', None)]
+  blas_opt_info:
+      define_macros = [('NO_ATLAS_INFO', 1), ('HAVE_CBLAS', None)]
+      libraries = ['cblas', 'blas', 'cblas', 'blas']
+      library_dirs = ['/home/pateta/anaconda3/envs/acl2021_/lib']
+      include_dirs = ['/home/pateta/anaconda3/envs/acl2021_/include']
+      language = c
+  lapack_info:
+      libraries = ['lapack', 'blas', 'lapack', 'blas']
+      library_dirs = ['/home/pateta/anaconda3/envs/acl2021_/lib']
+      language = f77
+  lapack_opt_info:
+      libraries = ['lapack', 'blas', 'lapack', 'blas', 'cblas', 'blas', 'cblas', 'blas']
+      library_dirs = ['/home/pateta/anaconda3/envs/acl2021_/lib']
+      language = c
+      define_macros = [('NO_ATLAS_INFO', 1), ('HAVE_CBLAS', None)]
+      include_dirs = ['/home/pateta/anaconda3/envs/acl2021_/include']
+  Supported SIMD extensions in this NumPy install:
+      baseline = SSE,SSE2,SSE3
+      found = SSSE3,SSE41,POPCNT,SSE42,AVX,F16C,FMA3,AVX2
+      not found = AVX512F,AVX512CD,AVX512_KNL,AVX512_KNM,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL
+
+── Best-backend speedup (MFCC best / MFCCT best)  ───────────────────
+
+    Dur                MFCCT best                 MFCC best   Speedup
+  ----------------------------------------------------------------------
+     1s     PyTorch CUDA 0.1744ms     PyTorch CUDA 0.2290ms     1.31x
+     3s     PyTorch CUDA 0.1777ms     PyTorch CUDA 0.2306ms     1.30x
+     5s     PyTorch CUDA 0.1832ms     PyTorch CUDA 0.2391ms     1.30x
+    10s     PyTorch CUDA 0.1796ms     PyTorch CUDA 0.2402ms     1.34x
+    20s     PyTorch CUDA 0.1776ms     PyTorch CUDA 0.2370ms     1.33x
+    40s     PyTorch CUDA 0.1776ms     PyTorch CUDA 0.2382ms     1.34x
+    80s     PyTorch CUDA 0.2113ms     PyTorch CUDA 0.2665ms     1.26x
+   160s     PyTorch CUDA 0.3589ms     PyTorch CUDA 0.4840ms     1.35x
